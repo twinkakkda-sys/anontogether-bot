@@ -14,7 +14,7 @@ BOT_TOKEN = os.getenv("BOT_TOKEN")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 RENDER_HOST = os.getenv("RENDER_EXTERNAL_HOSTNAME")
 DATABASE_URL = os.getenv("DATABASE_URL")
-ADMIN_ID = os.getenv("ADMIN_ID")
+ADMIN_IDS = {item.strip() for item in os.getenv("ADMIN_ID", "").split(",") if item.strip()}
 
 if not all([BOT_TOKEN, WEBHOOK_SECRET, RENDER_HOST, DATABASE_URL]):
     raise RuntimeError("Не заданы переменные окружения")
@@ -118,11 +118,11 @@ def link_url(token):
 
 @dp.message(Command("admin"))
 async def admin_messages(message: types.Message):
-    if not ADMIN_ID or str(message.from_user.id) != ADMIN_ID:
+    if str(message.from_user.id) not in ADMIN_IDS:
         await message.answer("⛔ Нет доступа.")
         return
 
-    admin_id = int(ADMIN_ID)
+    admin_id = message.from_user.id
 
     # Only messages delivered to the admin through links owned by the admin.
     rows = await db.fetch("""
