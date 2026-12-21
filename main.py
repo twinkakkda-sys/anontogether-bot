@@ -522,7 +522,8 @@ async def lifespan(app: FastAPI):
 
     await bot.set_webhook(
         url=f"https://{RENDER_HOST}/webhook",
-        secret_token=WEBHOOK_SECRET
+        secret_token=WEBHOOK_SECRET,
+        max_connections=5
     )
 
     print("BOT STARTED:", BOT_USERNAME)
