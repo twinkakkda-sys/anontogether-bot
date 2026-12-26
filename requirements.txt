@@ -1,4 +1,2 @@
 aiogram==3.22.0
-fastapi
-uvicorn
 asyncpg
