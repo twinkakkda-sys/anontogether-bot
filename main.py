@@ -7,17 +7,13 @@ import asyncpg
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import CommandStart, Command
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import JSONResponse
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
-WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
-RENDER_HOST = os.getenv("RENDER_EXTERNAL_HOSTNAME")
 DATABASE_URL = os.getenv("DATABASE_URL")
 ADMIN_IDS = {item.strip() for item in os.getenv("ADMIN_ID", "").split(",") if item.strip()}
 
-if not all([BOT_TOKEN, WEBHOOK_SECRET, RENDER_HOST, DATABASE_URL]):
-    raise RuntimeError("Не заданы переменные окружения")
+if not all([BOT_TOKEN, DATABASE_URL]):
+    raise RuntimeError("Не заданы переменные окружения BOT_TOKEN и DATABASE_URL")
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
@@ -511,75 +507,24 @@ async def receive_message(message: types.Message):
     )
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
+async def main():
     global BOT_USERNAME
 
     await setup_database()
-
     me = await bot.get_me()
     BOT_USERNAME = me.username
 
-    await bot.set_webhook(
-        url=f"https://{RENDER_HOST}/webhook",
-        secret_token=WEBHOOK_SECRET,
-        max_connections=5
-    )
-
+    # Переключаем Telegram с webhook на long polling, сохраняя очередь обновлений.
+    await bot.delete_webhook(drop_pending_updates=False)
     print("BOT STARTED:", BOT_USERNAME)
 
-    yield
-
-    # Do not delete the webhook on shutdown.
-    # During Render deployments an old instance may stop after the new one
-    # starts; deleting here would remove the new instance's webhook.
-    await bot.session.close()
-    await db.close()
-
-
-app = FastAPI(lifespan=lifespan)
-
-
-@app.get("/")
-async def home():
-    return {"status": "AnonTogether is running"}
-
-
-@app.post("/webhook")
-async def webhook(request: Request):
-    secret = request.headers.get(
-        "X-Telegram-Bot-Api-Secret-Token"
-    )
-
-    if secret != WEBHOOK_SECRET:
-        raise HTTPException(status_code=403)
-
-    data = await request.json()
-
-    update = types.Update.model_validate(
-        data,
-        context={"bot": bot}
-    )
-
-    print("WEBHOOK UPDATE:", update.update_id, "message:", bool(update.message), "callback:", bool(update.callback_query))
     try:
-        await dp.feed_update(bot, update)
-    except Exception as e:
-        print("WEBHOOK HANDLER ERROR:", repr(e))
-        raise
-
-    return JSONResponse({"ok": True})
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        await bot.session.close()
+        await db.close()
 
 
-@app.get("/webhook-status")
-async def webhook_status():
-    info = await bot.get_webhook_info()
-    return {
-        "url": info.url,
-        "has_custom_certificate": info.has_custom_certificate,
-        "pending_update_count": info.pending_update_count,
-        "last_error_date": info.last_error_date.isoformat() if info.last_error_date else None,
-        "last_error_message": info.last_error_message,
-        "max_connections": info.max_connections,
-        "allowed_updates": info.allowed_updates,
-    }
+if __name__ == "__main__":
+    import asyncio
+    asyncio.run(main())
